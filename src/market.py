@@ -4,7 +4,7 @@ import pandas as pd
 import akshare as ak
 
 
-def minute_bars(code: str, trade_date: str) -> pd.DataFrame:
+def _eastmoney_bars(code: str, trade_date: str) -> pd.DataFrame:
     """Return unadjusted one-minute bars for one A-share trading day."""
     start = f"{trade_date} 09:30:00"
     end = f"{trade_date} 15:00:00"
@@ -45,7 +45,7 @@ def nearest_price(
     end = pd.Timestamp(f"{trade_date} {window_end}")
     target = pd.Timestamp(f"{trade_date} {target_time}")
     eligible = df[(df["时间"] >= start) & (df["时间"] <= end)].copy()
-    eligible = eligible[eligible["收盘"] > 0]
+    eligible = eligible[(eligible["收盘"] > 0) & (eligible["成交量"] > 0)]
     if eligible.empty:
         return None
     eligible["_delta"] = (eligible["时间"] - target).abs()
@@ -55,15 +55,69 @@ def nearest_price(
     return {
         "timestamp": row["时间"].strftime("%Y-%m-%d %H:%M:%S"),
         "price": float(row["收盘"]),
+        "source": str(row.get("source", "unknown")),
         "volume": float(row.get("成交量", 0) or 0),
         "amount": float(row.get("成交额", 0) or 0),
     }
 
 
-def latest_spot() -> pd.DataFrame:
+def _eastmoney_spot() -> pd.DataFrame:
     try:
         df = ak.stock_zh_a_spot_em()
     except Exception as exc:
         print(f"AKShare spot query failed: {type(exc).__name__}: {exc}")
         return pd.DataFrame()
     return df if df is not None else pd.DataFrame()
+
+
+def _sina_bars(code: str, trade_date: str) -> pd.DataFrame:
+    import requests
+    symbol = ("sh" if code.startswith("6") else "bj" if code.startswith(("4", "8", "92")) else "sz") + code
+    response = requests.get(
+        "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData",
+        params={"symbol": symbol, "scale": 1, "ma": "no", "datalen": 1023},
+        headers={"Referer": "https://finance.sina.com.cn/"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    df = pd.DataFrame(response.json()).rename(columns={"day": "时间", "close": "收盘", "volume": "成交量"})
+    return df
+
+
+def minute_bars(code: str, trade_date: str) -> pd.DataFrame:
+    from pathlib import Path
+    code = str(code).zfill(6)
+    for source, fetch in (("eastmoney", _eastmoney_bars), ("sina", _sina_bars)):
+        try:
+            df = fetch(code, trade_date)
+            if df.empty or not {"时间", "收盘", "成交量"}.issubset(df.columns):
+                continue
+            df = df.copy()
+            df["时间"] = pd.to_datetime(df["时间"], errors="coerce")
+            df["收盘"] = pd.to_numeric(df["收盘"], errors="coerce")
+            df["成交量"] = pd.to_numeric(df["成交量"], errors="coerce")
+            df = df.dropna(subset=["时间", "收盘", "成交量"])
+            df = df[(df["时间"].dt.strftime("%Y-%m-%d") == trade_date) & (df["收盘"] > 0) & (df["成交量"] > 0)]
+            df = df.sort_values("时间").drop_duplicates("时间")
+            if df.empty:
+                continue
+            df["source"] = source
+            print(f"{code}: {source}, {len(df)} verified-date minute bars")
+            return df.reset_index(drop=True)
+        except Exception as exc:
+            print(f"{source} minute query failed for {code}: {type(exc).__name__}: {exc}")
+    return pd.DataFrame()
+
+
+def latest_spot() -> pd.DataFrame:
+    for source, fetch in (("eastmoney", _eastmoney_spot), ("sina", ak.stock_zh_a_spot)):
+        try:
+            df = fetch()
+            if df is not None and not df.empty and {"代码", "最新价", "涨跌幅"}.issubset(df.columns):
+                df = df.copy()
+                df["source"] = source
+                print(f"Spot source: {source}, {len(df)} rows")
+                return df
+        except Exception as exc:
+            print(f"{source} spot query failed: {type(exc).__name__}: {exc}")
+    return pd.DataFrame()
