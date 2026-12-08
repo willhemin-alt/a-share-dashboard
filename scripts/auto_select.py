@@ -12,6 +12,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.market import latest_spot
+from src.selection_data import enrich, limit_pool
 
 OUT = ROOT / "config" / "candidates.json"
 HISTORY = ROOT / "data" / "selection_history.json"
@@ -47,24 +48,27 @@ def main():
         return
 
     spot = latest_spot()
-    required_spot = {"代码", "名称", "涨跌幅", "成交额", "换手率", "总市值"}
-    if spot is None or spot.empty or not required_spot.issubset(spot.columns):
-        fail(date, "DATA_ERROR: all available spot sources lack required fields")
+    if spot is None or spot.empty or len(spot) < 4000:
+        fail(date, "DATA_ERROR: insufficient market quote coverage")
         return
     source = str(spot["source"].iloc[0]) if "source" in spot.columns else "unknown"
-    if source != "eastmoney":
-        fail(date, f"DATA_ERROR: {source} spot available but independent verified limit pool and industry mapping unavailable")
-        return
     try:
-        limits = ak.stock_zt_pool_em(date=compact)
+        spot = enrich(spot)
+        if spot["所属行业"].notna().mean() < 0.80:
+            raise ValueError("industry coverage below 80%")
+        if source == "sina":
+            # Require quote times near the selection window; no stale snapshot.
+            if "时间戳" not in spot:
+                raise ValueError("Sina quote timestamp missing")
+            times = spot["时间戳"].astype(str).str.extract(r"(\d{2}:\d{2}:\d{2})", expand=False)
+            if ((times >= "14:20:00") & (times <= datetime.now(BEIJING).strftime("%H:%M:%S"))).mean() < 0.80:
+                raise ValueError("Sina quote timestamps stale")
+        limits = limit_pool(spot)
+        required = {"代码", "名称", "涨跌幅", "成交额", "换手率", "总市值", "所属行业"}
+        if not required.issubset(spot.columns):
+            raise ValueError("required quote fields missing")
     except Exception as exc:
-        fail(date, f"DATA_ERROR: limit pool unavailable: {type(exc).__name__}: {exc}")
-        return
-    if limits is None or limits.empty or not {"代码", "所属行业"}.issubset(limits.columns):
-        fail(date, "DATA_ERROR: limit pool or industry fields missing")
-        return
-    if "所属行业" not in spot.columns:
-        fail(date, "DATA_ERROR: full-market industry mapping missing")
+        fail(date, f"DATA_ERROR: quote enrichment or limit detection: {type(exc).__name__}: {exc}")
         return
 
     spot = spot.copy()
@@ -174,6 +178,7 @@ def main():
         "candidates": picked,
     }
     OUT.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    history = [x for x in history if x.get("date") != date]
     history.append({"date": date, "sectors": used_sectors, "codes": [x["code"] for x in picked]})
     HISTORY.write_text(json.dumps(history[-30:], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))
