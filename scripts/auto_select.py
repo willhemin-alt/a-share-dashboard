@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import time
+import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -10,6 +10,9 @@ import akshare as ak
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from src.market import latest_spot
+
 OUT = ROOT / "config" / "candidates.json"
 HISTORY = ROOT / "data" / "selection_history.json"
 BEIJING = ZoneInfo("Asia/Shanghai")
@@ -39,30 +42,29 @@ def main():
         fail(date, "北京时间为周末，主动空仓")
         return
 
-    spot = None
-    limits = None
-    errors = []
-    for attempt in range(1, 4):
-        try:
-            if spot is None or spot.empty:
-                spot = ak.stock_zh_a_spot_em()
-            if limits is None or limits.empty:
-                limits = ak.stock_zt_pool_em(date=compact)
-            if spot is not None and not spot.empty and limits is not None and not limits.empty:
-                break
-        except Exception as exc:
-            errors.append(f"第{attempt}次：{type(exc).__name__}: {exc}")
-        if attempt < 3:
-            time.sleep(10)
-    if spot is None or spot.empty or limits is None or limits.empty:
-        fail(date, "自动筛选行情接口连续3次失败：" + " | ".join(errors))
+    if not ("14:25:00" <= now.strftime("%H:%M:%S") < "14:48:00"):
+        print("Outside pre-trade selection window; preserving existing candidate file")
         return
+
+    spot = latest_spot()
     required_spot = {"代码", "名称", "涨跌幅", "成交额", "换手率", "总市值"}
     if spot is None or spot.empty or not required_spot.issubset(spot.columns):
-        fail(date, "全市场行情缺失必要字段，主动空仓")
+        fail(date, "DATA_ERROR: all available spot sources lack required fields")
         return
-    if limits is None or limits.empty or "所属行业" not in limits.columns:
-        fail(date, "当日涨停池或行业字段缺失，主动空仓")
+    source = str(spot["source"].iloc[0]) if "source" in spot.columns else "unknown"
+    if source != "eastmoney":
+        fail(date, f"DATA_ERROR: {source} spot available but independent verified limit pool and industry mapping unavailable")
+        return
+    try:
+        limits = ak.stock_zt_pool_em(date=compact)
+    except Exception as exc:
+        fail(date, f"DATA_ERROR: limit pool unavailable: {type(exc).__name__}: {exc}")
+        return
+    if limits is None or limits.empty or not {"代码", "所属行业"}.issubset(limits.columns):
+        fail(date, "DATA_ERROR: limit pool or industry fields missing")
+        return
+    if "所属行业" not in spot.columns:
+        fail(date, "DATA_ERROR: full-market industry mapping missing")
         return
 
     spot = spot.copy()
@@ -158,9 +160,14 @@ def main():
         f"市场过滤通过：上涨{up}家、下跌{down}家、上涨占比{breadth:.1%}、"
         f"涨停{limit_count}只；按批量涨停行业反推未涨停容量候选"
     )
+    locked = datetime.now(BEIJING)
+    if locked.strftime("%H:%M:%S") >= "14:48:00":
+        fail(date, "DATA_ERROR: candidate computation exceeded execution cutoff")
+        return
     result = {
         "trade_date": date,
-        "generated_at": now.isoformat(timespec="seconds"),
+        "generated_at": locked.isoformat(timespec="seconds"),
+        "source": source,
         "market_ok": bool(picked),
         "market_note": market_note if picked else market_note + "；但无股票通过个股过滤，主动空仓",
         "method": "automatic_market_evidence_v1",
