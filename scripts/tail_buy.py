@@ -21,8 +21,20 @@ trade_date = cand.get("trade_date")
 selected = []
 notes = []
 
+try:
+    locked = datetime.fromisoformat(cand.get("generated_at", ""))
+    if locked.tzinfo is None:
+        raise ValueError("missing timezone")
+    locked = locked.astimezone(SHANGHAI)
+    cutoff = datetime.fromisoformat(f"{today} {cfg['buy_window_start']}").replace(tzinfo=SHANGHAI)
+    valid_lock = locked.date().isoformat() == today and locked < cutoff
+except (ValueError, TypeError):
+    valid_lock = False
+
 if trade_date != today:
     notes.append(f"candidate date {trade_date!r} does not equal Beijing trade date {today}; skipped")
+elif cand.get("market_ok") and not valid_lock:
+    notes.append("candidate lock missing or later than execution window; skipped")
 elif cand.get("market_ok"):
     selected = [x for x in cand.get("candidates", []) if x.get("approved")][:3]
 else:
@@ -79,7 +91,7 @@ for x in selected:
         "buy_fees": fee, "status": "OPEN", "reason": x.get("reason", ""),
     })
     used += gross
-    notes.append(f"{code}: simulated buy {qty} @ {px['price']} ({px['timestamp']})")
+    notes.append(f"{code}: simulated buy {qty} @ {px['price']} ({px['timestamp']}, {px.get('source', 'unknown')})")
 
 save_account(a)
 with (ROOT / "data/decisions.csv").open("a", newline="", encoding="utf-8") as f:
