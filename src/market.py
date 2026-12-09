@@ -87,7 +87,7 @@ def _sina_bars(code: str, trade_date: str) -> pd.DataFrame:
 def minute_bars(code: str, trade_date: str) -> pd.DataFrame:
     from pathlib import Path
     code = str(code).zfill(6)
-    for source, fetch in (("eastmoney", _eastmoney_bars), ("sina", _sina_bars)):
+    for source, fetch in (("sina", _sina_bars), ("eastmoney", _eastmoney_bars)):
         try:
             df = fetch(code, trade_date)
             if df.empty or not {"时间", "收盘", "成交量"}.issubset(df.columns):
@@ -109,11 +109,43 @@ def minute_bars(code: str, trade_date: str) -> pd.DataFrame:
     return pd.DataFrame()
 
 
+def _tencent_spot() -> pd.DataFrame:
+    import requests
+    from concurrent.futures import ThreadPoolExecutor
+    from src.selection_data import master
+    codes = master()["代码"].astype(str).str.zfill(6).tolist()
+    symbols = [("sh" if c.startswith("6") else "sz") + c for c in codes]
+    def batch(group):
+        response = requests.get("https://qt.gtimg.cn/q=" + ",".join(group),
+                                headers={"Referer": "https://finance.qq.com/"}, timeout=8)
+        response.raise_for_status()
+        rows = []
+        for line in response.content.decode("gb18030", errors="replace").splitlines():
+            if '"' not in line:
+                continue
+            f = line.split('"')[1].split("~")
+            if len(f) < 46:
+                continue
+            try:
+                rows.append({"代码": f[2], "名称": f[1], "最新价": float(f[3]),
+                             "昨收": float(f[4]), "成交量": float(f[6])*100,
+                             "时间戳": pd.to_datetime(f[30], format="%Y%m%d%H%M%S"),
+                             "涨跌幅": float(f[32]), "成交额": float(f[37])*10000,
+                             "换手率": float(f[38]), "总市值": float(f[45])*100000000})
+            except (ValueError, TypeError):
+                continue
+        return rows
+    groups = [symbols[i:i+80] for i in range(0, len(symbols), 80)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rows = [row for result in pool.map(batch, groups) for row in result]
+    return pd.DataFrame(rows)
+
+
 def latest_spot() -> pd.DataFrame:
-    for source, fetch in (("eastmoney", _eastmoney_spot), ("sina", ak.stock_zh_a_spot)):
+    for source, fetch in (("tencent", _tencent_spot), ("eastmoney", _eastmoney_spot)):
         try:
             df = fetch()
-            if df is not None and not df.empty and {"代码", "最新价", "涨跌幅"}.issubset(df.columns):
+            if df is not None and len(df) >= 4000 and {"代码", "最新价", "涨跌幅", "换手率", "总市值"}.issubset(df.columns):
                 df = df.copy()
                 df["source"] = source
                 print(f"Spot source: {source}, {len(df)} rows")
