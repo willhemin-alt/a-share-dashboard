@@ -29,18 +29,8 @@ def main():
     basic = basic.rename(columns={"code": "代码", "ipoDate": "上市日期"})
     m = industry[["代码", "所属行业"]].merge(basic[["代码", "上市日期"]], on="代码")
     m["代码"] = m["代码"].str.split(".").str[-1]
-    # Free Eastmoney snapshot supplies capitalization; cache derived shares.
-    # If unavailable, keep the previous cache rather than inventing share counts.
-    q = ak.stock_zh_a_spot_em()
-    q["代码"] = q["代码"].astype(str).str.zfill(6)
-    for col in ["最新价", "总市值", "流通市值"]:
-        q[col] = pd.to_numeric(q[col], errors="coerce")
-    q = q[q["最新价"] > 0].copy()
-    q["总股本"] = q["总市值"] / q["最新价"]
-    q["流通股本"] = q["流通市值"] / q["最新价"]
-    m = m.merge(q[["代码", "总股本", "流通股本"]], on="代码")
     m = m.dropna().drop_duplicates("代码")
-    m = m[(m["总股本"] > 0) & (m["流通股本"] > 0) & (m["所属行业"].str.strip() != "")]
+    m = m[(m["所属行业"].str.strip() != "") & m["代码"].str.match(r"^(60|00|30|68)")]
     if len(m) < 4000:
         raise RuntimeError(f"Insufficient stock master coverage: {len(m)}")
     m["updated_at"] = datetime.now(ZoneInfo("Asia/Shanghai")).isoformat()
