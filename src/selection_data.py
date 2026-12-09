@@ -18,7 +18,7 @@ def master():
     if not CACHE.exists():
         raise ValueError("stock master not yet populated")
     df = pd.read_csv(CACHE, dtype={"代码": str})
-    required = {"代码", "所属行业", "总股本", "流通股本", "上市日期", "updated_at"}
+    required = {"代码", "所属行业", "上市日期", "updated_at"}
     if not required.issubset(df.columns):
         raise ValueError("stock master schema incomplete")
     dates = pd.to_datetime(df["updated_at"], errors="coerce", utc=True)
@@ -30,16 +30,12 @@ def enrich(spot):
     spot = spot.copy()
     spot["代码"] = codes(spot["代码"])
     m = master()
-    for col in ["所属行业", "总股本", "流通股本", "上市日期"]:
+    for col in ["所属行业", "上市日期"]:
         if col in spot:
             spot = spot.drop(columns=col)
-    spot = spot.merge(m[["代码", "所属行业", "总股本", "流通股本", "上市日期"]], on="代码", how="left")
-    for col in ["最新价", "昨收", "成交量", "总股本", "流通股本"]:
+    spot = spot.merge(m[["代码", "所属行业", "上市日期"]], on="代码", how="left")
+    for col in ["最新价", "昨收", "成交量", "成交额", "换手率", "总市值"]:
         spot[col] = pd.to_numeric(spot[col], errors="coerce")
-    # Sina spot volume is shares; do not infer units for other providers.
-    if str(spot["source"].iloc[0]) == "sina":
-        spot["总市值"] = spot["最新价"] * spot["总股本"]
-        spot["换手率"] = 100 * spot["成交量"] / spot["流通股本"].where(spot["流通股本"] > 0)
     return spot
 
 def limit_pool(spot):
