@@ -14,7 +14,11 @@ from src.ledger import account, save_account, settings, fees, read_trades, rewri
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 cfg = settings()
 a = account()
-today = datetime.now(SHANGHAI).strftime("%Y-%m-%d")
+now = datetime.now(SHANGHAI)
+if now.weekday() >= 5 or not ("09:40:00" <= now.strftime("%H:%M:%S") <= "11:30:00"):
+    print("Outside morning execution window; no ledger changes")
+    sys.exit(0)
+today = now.strftime("%Y-%m-%d")
 rows = read_trades()
 msgs = []
 
