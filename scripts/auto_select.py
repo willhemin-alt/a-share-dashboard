@@ -56,13 +56,14 @@ def main():
         spot = enrich(spot)
         if spot["所属行业"].notna().mean() < 0.80:
             raise ValueError("industry coverage below 80%")
-        if source == "sina":
+        if source == "tencent":
             # Require quote times near the selection window; no stale snapshot.
             if "时间戳" not in spot:
                 raise ValueError("Sina quote timestamp missing")
-            times = spot["时间戳"].astype(str).str.extract(r"(\d{2}:\d{2}:\d{2})", expand=False)
-            if ((times >= "14:20:00") & (times <= datetime.now(BEIJING).strftime("%H:%M:%S"))).mean() < 0.80:
-                raise ValueError("Sina quote timestamps stale")
+            times = pd.to_datetime(spot["时间戳"], errors="coerce")
+            current = pd.Timestamp(datetime.now(BEIJING).replace(tzinfo=None))
+            if ((times >= current - pd.Timedelta(minutes=5)) & (times <= current)).mean() < 0.80:
+                raise ValueError("Tencent quote timestamps stale")
         limits = limit_pool(spot)
         required = {"代码", "名称", "涨跌幅", "成交额", "换手率", "总市值", "所属行业"}
         if not required.issubset(spot.columns):
