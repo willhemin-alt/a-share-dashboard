@@ -16,7 +16,11 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 cfg = settings()
 a = account()
 cand = json.loads((ROOT / "config/candidates.json").read_text(encoding="utf-8"))
-today = datetime.now(SHANGHAI).strftime("%Y-%m-%d")
+now = datetime.now(SHANGHAI)
+if now.weekday() >= 5 or not ("14:52:00" <= now.strftime("%H:%M:%S") <= "16:00:00"):
+    print("Outside tail execution window; no ledger changes")
+    sys.exit(0)
+today = now.strftime("%Y-%m-%d")
 trade_date = cand.get("trade_date")
 selected = []
 notes = []
