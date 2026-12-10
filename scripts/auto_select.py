@@ -27,6 +27,8 @@ def fail(date: str, reason: str):
     result = {
         "trade_date": date,
         "market_ok": False,
+        "status": "DATA_ERROR" if reason.startswith("DATA_ERROR") else "STRATEGY_CASH",
+        "generated_at": datetime.now(BEIJING).isoformat(timespec="seconds"),
         "market_note": reason,
         "method": "automatic_market_evidence_v1",
         "candidates": [],
@@ -47,6 +49,11 @@ def main():
         print("Outside pre-trade selection window; preserving existing candidate file")
         return
 
+    if OUT.exists():
+        previous = json.loads(OUT.read_text(encoding="utf-8"))
+        if previous.get("trade_date") == date and previous.get("generated_at") and previous.get("status") != "DATA_ERROR":
+            print("Selection already locked for today")
+            return
     spot = latest_spot()
     if spot is None or spot.empty or len(spot) < 4000:
         fail(date, "DATA_ERROR: insufficient market quote coverage")
@@ -174,6 +181,7 @@ def main():
         "generated_at": locked.isoformat(timespec="seconds"),
         "source": source,
         "market_ok": bool(picked),
+        "status": "LOCKED" if picked else "STRATEGY_CASH",
         "market_note": market_note if picked else market_note + "；但无股票通过个股过滤，主动空仓",
         "method": "automatic_market_evidence_v1",
         "candidates": picked,
