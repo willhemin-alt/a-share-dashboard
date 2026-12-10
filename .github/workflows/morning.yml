@@ -4,7 +4,8 @@ on:
   schedule:
     # GitHub cron is UTC: 01:42 UTC = 09:42 Asia/Shanghai.
     # The script reads the verified 09:35 bar within the 09:30-09:40 window.
-    - cron: "42 1 * * 1-5"
+    - cron: "42,55 1 * * 1-5"
+    - cron: "15 2,3,4 * * 1-5"
   workflow_dispatch:
 
 permissions:
