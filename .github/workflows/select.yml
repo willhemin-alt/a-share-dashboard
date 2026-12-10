@@ -3,7 +3,7 @@ name: Automatic stock selection
 on:
   schedule:
     # 06:40 UTC = 14:40 Asia/Shanghai; lock candidates before 14:50.
-    - cron: "40 6 * * 1-5"
+    - cron: "30,40,45 6 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
           TZ: Asia/Shanghai
           PYTHONUNBUFFERED: "1"
         run: |
-          if [ ! -f data/stock_master.csv ]; then python scripts/refresh_stock_master.py; fi
+          if [ ! -f data/stock_master.csv ] || [ "$(find data/stock_master.csv -mtime +5)" ]; then python scripts/refresh_stock_master.py; fi
           python scripts/auto_select.py
       - name: Persist auditable selection
         run: |
