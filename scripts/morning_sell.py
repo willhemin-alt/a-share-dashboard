@@ -15,7 +15,7 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 cfg = settings()
 a = account()
 now = datetime.now(SHANGHAI)
-if now.weekday() >= 5 or not ("09:40:00" <= now.strftime("%H:%M:%S") <= "11:30:00"):
+if now.weekday() >= 5 or not ("09:40:00" <= now.strftime("%H:%M:%S") <= "23:59:59"):
     print("Outside morning execution window; no ledger changes")
     sys.exit(0)
 today = now.strftime("%Y-%m-%d")
