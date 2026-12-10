@@ -66,7 +66,7 @@ def main():
         if source == "tencent":
             # Require quote times near the selection window; no stale snapshot.
             if "时间戳" not in spot:
-                raise ValueError("Sina quote timestamp missing")
+                raise ValueError("Tencent quote timestamp missing")
             times = pd.to_datetime(spot["时间戳"], errors="coerce")
             current = pd.Timestamp(datetime.now(BEIJING).replace(tzinfo=None))
             if ((times >= current - pd.Timedelta(minutes=5)) & (times <= current)).mean() < 0.80:
@@ -111,6 +111,7 @@ def main():
             history = json.loads(HISTORY.read_text(encoding="utf-8"))
         except Exception:
             history = []
+    history = [x for x in history if x.get("date") != date]
     recent_sectors = {
         sector
         for day in history[-cfg["selection_sector_cooldown_days"]:]
