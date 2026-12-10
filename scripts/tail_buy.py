@@ -17,11 +17,15 @@ cfg = settings()
 a = account()
 cand = json.loads((ROOT / "config/candidates.json").read_text(encoding="utf-8"))
 now = datetime.now(SHANGHAI)
-if now.weekday() >= 5 or not ("14:52:00" <= now.strftime("%H:%M:%S") <= "16:00:00"):
+if now.weekday() >= 5 or not ("14:52:00" <= now.strftime("%H:%M:%S") <= "23:59:59"):
     print("Outside tail execution window; no ledger changes")
     sys.exit(0)
 today = now.strftime("%Y-%m-%d")
 trade_date = cand.get("trade_date")
+from src.ledger import read_trades
+if any(row.get("buy_date") == today for row in read_trades()):
+    print("Tail trade already recorded; no duplicate execution")
+    sys.exit(0)
 selected = []
 notes = []
 
@@ -42,7 +46,7 @@ elif cand.get("market_ok") and not valid_lock:
 elif cand.get("market_ok"):
     selected = [x for x in cand.get("candidates", []) if x.get("approved")][:3]
 else:
-    notes.append("market filter not approved; skipped")
+    notes.append(("DATA_ERROR" if cand.get("status") == "DATA_ERROR" else "STRATEGY_CASH") + ": market filter not approved; skipped")
 
 position_cost = sum(
     int(p["quantity"]) * float(p["buy_price"]) for p in a["positions"].values()
