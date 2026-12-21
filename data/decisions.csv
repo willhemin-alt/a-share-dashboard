@@ -138,3 +138,4 @@ date,stage,market_ok,selected_codes,note
 2026-12-18,tail,False,,北京时间为周末，主动空仓; candidate date '2026-12-12' does not equal Beijing trade date 2026-12-18; skipped
 2026-12-18,tail,False,,北京时间为周末，主动空仓; candidate date '2026-12-12' does not equal Beijing trade date 2026-12-18; skipped
 2026-12-18,tail,False,,北京时间为周末，主动空仓; candidate date '2026-12-12' does not equal Beijing trade date 2026-12-18; skipped
+2026-12-21,morning,,,No open positions
